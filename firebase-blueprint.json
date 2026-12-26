@@ -1,0 +1,105 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "User preferences and assistant configuration scoped to an authenticated user.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID of the owner." },
+        "displayName": { "type": "string", "description": "Display name shown in greetings." },
+        "language": { "type": "string", "enum": ["hi", "en", "hinglish"], "description": "Preferred assistant conversation language." },
+        "voicePreference": { "type": "string", "description": "Selected TTS voice identifier or system default." },
+        "speechRate": { "type": "number", "description": "TTS speaking speed between 0.5 and 2.0." },
+        "continuousMode": { "type": "boolean", "description": "Whether continuous conversation loop is enabled." },
+        "customPreferences": { "type": "string", "description": "User-approved memory notes for Sarfe AI personality." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "displayName", "language", "speechRate", "continuousMode", "createdAt", "updatedAt"]
+    },
+    "ChatMessage": {
+      "title": "ChatMessage",
+      "description": "A single user or Sarfe AI message inside conversation history.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID of the owner." },
+        "role": { "type": "string", "enum": ["user", "assistant"], "description": "Speaker role." },
+        "text": { "type": "string", "description": "Message body." },
+        "language": { "type": "string", "enum": ["hi", "en", "hinglish"], "description": "Language tag." },
+        "actionSummary": { "type": "string", "description": "Optional summary of a phone action suggested or launched." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "role", "text", "language", "createdAt"]
+    },
+    "ActivityLog": {
+      "title": "ActivityLog",
+      "description": "Audit log entry of every assistant phone/music/social/security action.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID of the owner." },
+        "actionType": { "type": "string", "description": "Action category such as CALL_CONTACT, SEND_SMS, OPEN_APP, PLAY_MUSIC, STOP_ALL." },
+        "target": { "type": "string", "description": "Target app, contact label, or setting." },
+        "status": { "type": "string", "enum": ["CONFIRMED", "LAUNCHED", "CANCELLED", "FAILED", "STOPPED"], "description": "Observed execution outcome." },
+        "details": { "type": "string", "description": "Human-readable outcome description." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "actionType", "target", "status", "details", "createdAt"]
+    },
+    "LicenseBinding": {
+      "title": "LicenseBinding",
+      "description": "User's activated device-bound license snapshot referencing a verified license registry record.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID of the owner." },
+        "licenseKeyHash": { "type": "string", "description": "SHA-256 hex digest of the normalized license key." },
+        "planName": { "type": "string", "description": "License tier name." },
+        "status": { "type": "string", "enum": ["ACTIVE", "EXPIRED", "REVOKED"], "description": "Current license status." },
+        "deviceHash": { "type": "string", "description": "SHA-256 hash of bound Android device identifier." },
+        "maxDevices": { "type": "integer", "description": "Maximum allowed device activations." },
+        "expiresAt": { "type": "string", "format": "date-time", "description": "Expiration timestamp of the license." },
+        "activatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "licenseKeyHash", "planName", "status", "deviceHash", "maxDevices", "expiresAt", "activatedAt", "updatedAt"]
+    },
+    "LicenseRecord": {
+      "title": "LicenseRecord",
+      "description": "Authoritative server/admin-issued license record keyed by SHA-256 hash of the license key.",
+      "type": "object",
+      "properties": {
+        "planName": { "type": "string", "description": "Plan tier such as Personal Pro or Developer." },
+        "status": { "type": "string", "enum": ["ACTIVE", "EXPIRED", "REVOKED"], "description": "Authoritative license status." },
+        "maxDevices": { "type": "integer", "description": "Activation limit (1 to 10)." },
+        "boundDevices": { "type": "string", "description": "Bounded list of SHA-256 device hashes bound to this license." },
+        "expiresAt": { "type": "string", "format": "date-time", "description": "Expiration timestamp." },
+        "issuedBy": { "type": "string", "description": "Admin UID or issuer identifier." },
+        "label": { "type": "string", "description": "Optional customer or note label." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()." }
+      },
+      "required": ["planName", "status", "maxDevices", "boundDevices", "expiresAt", "issuedBy", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Per-user Sarfe AI preferences and assistant profile."
+    },
+    "/users/{userId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/ChatMessage" },
+      "description": "Per-user conversation history between user and Sarfe AI."
+    },
+    "/users/{userId}/activity_logs/{logId}": {
+      "schema": { "$ref": "#/entities/ActivityLog" },
+      "description": "Per-user audit log of assistant actions."
+    },
+    "/users/{userId}/license_bindings/{bindingId}": {
+      "schema": { "$ref": "#/entities/LicenseBinding" },
+      "description": "Per-user device-bound license snapshot."
+    },
+    "/license_registry/{licenseHash}": {
+      "schema": { "$ref": "#/entities/LicenseRecord" },
+      "description": "Admin-managed license registry keyed by SHA-256 hash of the key (no client listing)."
+    }
+  }
+}

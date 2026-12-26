@@ -1,0 +1,6 @@
+{
+  "name": "Sarfe AI",
+  "description": "Personal Hindi, English, and Hinglish voice AI assistant with permission-controlled Android phone actions, media controls, and license verification.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

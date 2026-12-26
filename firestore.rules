@@ -1,0 +1,235 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Shared Security Helpers ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isSignedIn() &&
+             request.auth.token.email_verified == true &&
+             request.auth.token.email == 'sarfealam.mmm77@gmail.com';
+    }
+
+    function isValidId(id) {
+      return id is string &&
+             id.size() >= 1 &&
+             id.size() <= 128 &&
+             id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidHashId(id) {
+      return id is string &&
+             id.size() == 64 &&
+             id.matches('^[a-fA-F0-9]{64}$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidLanguage(lang) {
+      return lang is string && lang in ['hi', 'en', 'hinglish'];
+    }
+
+    // --- Entity Validators ---
+    function isValidUserProfile(data, userId) {
+      return data.userId == userId &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+             isValidLanguage(data.language) &&
+             (!('voicePreference' in data) || (data.voicePreference is string && data.voicePreference.size() <= 120)) &&
+             data.speechRate is number && data.speechRate >= 0.5 && data.speechRate <= 2.0 &&
+             data.continuousMode is bool &&
+             (!('customPreferences' in data) || (data.customPreferences is string && data.customPreferences.size() <= 600)) &&
+             data.createdAt is timestamp &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidChatMessage(data, userId) {
+      return data.userId == userId &&
+             data.role is string && data.role in ['user', 'assistant'] &&
+             data.text is string && data.text.size() >= 1 && data.text.size() <= 8000 &&
+             isValidLanguage(data.language) &&
+             (!('actionSummary' in data) || (data.actionSummary is string && data.actionSummary.size() <= 400)) &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    function isValidActivityLog(data, userId) {
+      return data.userId == userId &&
+             data.actionType is string && data.actionType.size() >= 1 && data.actionType.size() <= 60 &&
+             data.target is string && data.target.size() >= 1 && data.target.size() <= 160 &&
+             data.status is string && data.status in ['CONFIRMED', 'LAUNCHED', 'CANCELLED', 'FAILED', 'STOPPED'] &&
+             data.details is string && data.details.size() >= 1 && data.details.size() <= 600 &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    function isValidLicenseBinding(data, userId) {
+      return data.userId == userId &&
+             isValidHashId(data.licenseKeyHash) &&
+             data.planName is string && data.planName.size() >= 1 && data.planName.size() <= 80 &&
+             data.status is string && data.status in ['ACTIVE', 'EXPIRED', 'REVOKED'] &&
+             isValidHashId(data.deviceHash) &&
+             data.maxDevices is int && data.maxDevices >= 1 && data.maxDevices <= 10 &&
+             data.expiresAt is timestamp &&
+             data.activatedAt is timestamp && data.activatedAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidLicenseRecord(data) {
+      return data.planName is string && data.planName.size() >= 1 && data.planName.size() <= 80 &&
+             data.status is string && data.status in ['ACTIVE', 'EXPIRED', 'REVOKED'] &&
+             data.maxDevices is int && data.maxDevices >= 1 && data.maxDevices <= 10 &&
+             data.boundDevices is list && data.boundDevices.size() <= 10 &&
+             (data.boundDevices.size() == 0 || isValidHashId(data.boundDevices[0])) &&
+             data.expiresAt is timestamp &&
+             data.issuedBy is string && data.issuedBy.size() >= 1 && data.issuedBy.size() <= 128 &&
+             (!('label' in data) || (data.label is string && data.label.size() <= 120)) &&
+             data.createdAt is timestamp &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    // --- Collection Rules ---
+
+    // 1. User Profile & Approved Preferences
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+
+      allow create: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       incoming().keys().hasAll(['userId', 'displayName', 'language', 'speechRate', 'continuousMode', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'displayName', 'language', 'voicePreference', 'speechRate', 'continuousMode', 'customPreferences', 'createdAt', 'updatedAt']) &&
+                       incoming().createdAt <= request.time &&
+                       isValidUserProfile(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       isValidUserProfile(incoming(), userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'language', 'voicePreference', 'speechRate', 'continuousMode', 'customPreferences', 'updatedAt']);
+
+      allow delete: if isOwner(userId) && isValidId(userId);
+
+      // 2. Conversation History Messages
+      match /messages/{messageId} {
+        allow get: if isOwner(userId) && isValidId(messageId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(messageId) &&
+                         incoming().keys().hasAll(['userId', 'role', 'text', 'language', 'createdAt']) &&
+                         incoming().keys().hasOnly(['userId', 'role', 'text', 'language', 'actionSummary', 'createdAt']) &&
+                         isValidChatMessage(incoming(), userId);
+
+        allow update: if false;
+        allow delete: if isOwner(userId) && isValidId(messageId);
+      }
+
+      // 3. Assistant Activity Audit Log
+      match /activity_logs/{logId} {
+        allow get: if isOwner(userId) && isValidId(logId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(logId) &&
+                         incoming().keys().hasAll(['userId', 'actionType', 'target', 'status', 'details', 'createdAt']) &&
+                         incoming().keys().hasOnly(['userId', 'actionType', 'target', 'status', 'details', 'createdAt']) &&
+                         isValidActivityLog(incoming(), userId);
+
+        allow update: if false;
+        allow delete: if isOwner(userId) && isValidId(logId);
+      }
+
+      // 4. User's Device-Bound License Snapshot (Verified against /license_registry/{licenseHash})
+      match /license_bindings/{bindingId} {
+        allow get: if isOwner(userId) && isValidId(bindingId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(bindingId) &&
+                         incoming().keys().hasAll(['userId', 'licenseKeyHash', 'planName', 'status', 'deviceHash', 'maxDevices', 'expiresAt', 'activatedAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'licenseKeyHash', 'planName', 'status', 'deviceHash', 'maxDevices', 'expiresAt', 'activatedAt', 'updatedAt']) &&
+                         isValidLicenseBinding(incoming(), userId) &&
+                         exists(/databases/$(database)/documents/license_registry/$(incoming().licenseKeyHash)) &&
+                         get(/databases/$(database)/documents/license_registry/$(incoming().licenseKeyHash)).data.status == incoming().status &&
+                         get(/databases/$(database)/documents/license_registry/$(incoming().licenseKeyHash)).data.planName == incoming().planName &&
+                         get(/databases/$(database)/documents/license_registry/$(incoming().licenseKeyHash)).data.maxDevices == incoming().maxDevices &&
+                         get(/databases/$(database)/documents/license_registry/$(incoming().licenseKeyHash)).data.expiresAt == incoming().expiresAt &&
+                         incoming().deviceHash in get(/databases/$(database)/documents/license_registry/$(incoming().licenseKeyHash)).data.boundDevices;
+
+        allow update: if isOwner(userId) &&
+                         isValidId(bindingId) &&
+                         isValidLicenseBinding(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().licenseKeyHash == existing().licenseKeyHash &&
+                         incoming().deviceHash == existing().deviceHash &&
+                         incoming().activatedAt == existing().activatedAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['status', 'planName', 'maxDevices', 'expiresAt', 'updatedAt']) &&
+                         exists(/databases/$(database)/documents/license_registry/$(existing().licenseKeyHash)) &&
+                         get(/databases/$(database)/documents/license_registry/$(existing().licenseKeyHash)).data.status == incoming().status &&
+                         get(/databases/$(database)/documents/license_registry/$(existing().licenseKeyHash)).data.planName == incoming().planName &&
+                         get(/databases/$(database)/documents/license_registry/$(existing().licenseKeyHash)).data.maxDevices == incoming().maxDevices &&
+                         get(/databases/$(database)/documents/license_registry/$(existing().licenseKeyHash)).data.expiresAt == incoming().expiresAt;
+
+        allow delete: if isOwner(userId) && isValidId(bindingId);
+      }
+    }
+
+    // 5. Authoritative License Registry (keyed by SHA-256 hash of license key; no public listing)
+    match /license_registry/{licenseHash} {
+      // Single-doc get allowed only when signed in with exact 64-char SHA-256 key hash (prevents enumeration)
+      allow get: if isSignedIn() && isValidHashId(licenseHash);
+      // Only verified admin can list issued licenses
+      allow list: if isAdmin();
+
+      allow create: if isAdmin() &&
+                       isValidHashId(licenseHash) &&
+                       incoming().keys().hasAll(['planName', 'status', 'maxDevices', 'boundDevices', 'expiresAt', 'issuedBy', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['planName', 'status', 'maxDevices', 'boundDevices', 'expiresAt', 'issuedBy', 'label', 'createdAt', 'updatedAt']) &&
+                       incoming().issuedBy == request.auth.uid &&
+                       incoming().createdAt <= request.time &&
+                       isValidLicenseRecord(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidHashId(licenseHash) &&
+                       isValidLicenseRecord(incoming()) && (
+                         // Tier 1: Verified admin can update status, expiration, maxDevices, label, or clear devices
+                         (isAdmin() &&
+                          incoming().createdAt == existing().createdAt &&
+                          incoming().issuedBy == existing().issuedBy &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['planName', 'status', 'maxDevices', 'boundDevices', 'expiresAt', 'label', 'updatedAt'])) ||
+                         // Tier 2: Signed-in user can ONLY append their own device hash when ACTIVE, unexpired, and under limit
+                         (existing().status == 'ACTIVE' &&
+                          existing().expiresAt > request.time &&
+                          incoming().createdAt == existing().createdAt &&
+                          incoming().issuedBy == existing().issuedBy &&
+                          incoming().planName == existing().planName &&
+                          incoming().status == existing().status &&
+                          incoming().maxDevices == existing().maxDevices &&
+                          incoming().expiresAt == existing().expiresAt &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['boundDevices', 'updatedAt']) &&
+                          incoming().boundDevices.hasAll(existing().boundDevices) &&
+                          incoming().boundDevices.size() <= existing().maxDevices &&
+                          incoming().boundDevices.size() <= existing().boundDevices.size() + 1)
+                       );
+
+      allow delete: if isAdmin() && isValidHashId(licenseHash);
+    }
+  }
+}
